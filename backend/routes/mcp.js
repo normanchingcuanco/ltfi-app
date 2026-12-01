@@ -104,11 +104,22 @@ const getServer = (userId) => {
 };
 
 router.post('/', async (req, res) => {
-  const userId = resolveUserId(req.headers.authorization);
+  const authHeader = req.headers.authorization;
+  const userId = resolveUserId(authHeader);
 
   // The handshake and tool listing are open. Running any tool needs the secret.
   const messages = Array.isArray(req.body) ? req.body : [req.body];
+  const methods = messages.map((m) => (m && m.method) || 'none').join(',');
   const callsATool = messages.some((m) => m && m.method === 'tools/call');
+
+  // Diagnostic line. Never prints the secret, only whether a header arrived and how long it is.
+  console.log(
+    `MCP request methods=${methods} authHeader=${authHeader ? 'present' : 'missing'} ` +
+    `headerLength=${authHeader ? String(authHeader).length : 0} ` +
+    `scheme=${authHeader ? String(authHeader).split(' ')[0] : 'none'} ` +
+    `authorized=${userId ? 'yes' : 'no'} ua=${req.headers['user-agent'] || 'none'}`
+  );
+
   if (callsATool && !userId) return res.status(401).json({ message: 'Unauthorized' });
 
   try {
