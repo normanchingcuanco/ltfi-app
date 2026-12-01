@@ -12,13 +12,14 @@ const UNITS = ['g', 'kg', 'ml', 'L', 'cup', 'tbsp', 'tsp', 'oz', 'pc', 'pack', '
 
 // The only place that decides who is calling.
 // Now: one secret in the Authorization header maps to one user (MCP_USER_ID).
+// The space after Bearer is optional because the connector form can drop it.
 // Later: replace this with a per-user token lookup. The tools below do not change.
 const resolveUserId = (authHeader) => {
   const expected = process.env.MCP_SECRET;
   const userId = process.env.MCP_USER_ID;
   if (!expected || !userId || !authHeader) return null;
   if (!mongoose.Types.ObjectId.isValid(userId)) return null;
-  const match = /^Bearer\s+(.+)$/i.exec(String(authHeader));
+  const match = /^Bearer\s*(.+)$/i.exec(String(authHeader).trim());
   if (!match) return null;
   const a = Buffer.from(match[1].trim());
   const b = Buffer.from(expected);
@@ -112,13 +113,8 @@ router.post('/', async (req, res) => {
   const methods = messages.map((m) => (m && m.method) || 'none').join(',');
   const callsATool = messages.some((m) => m && m.method === 'tools/call');
 
-  // Diagnostic line. Never prints the secret, only whether a header arrived and how long it is.
-  console.log(
-    `MCP request methods=${methods} authHeader=${authHeader ? 'present' : 'missing'} ` +
-    `headerLength=${authHeader ? String(authHeader).length : 0} ` +
-    `scheme=${authHeader ? String(authHeader).split(' ')[0] : 'none'} ` +
-    `authorized=${userId ? 'yes' : 'no'} ua=${req.headers['user-agent'] || 'none'}`
-  );
+  // Safe diagnostic: never prints any part of the header.
+  console.log(`MCP request methods=${methods} authHeader=${authHeader ? 'present' : 'missing'} authorized=${userId ? 'yes' : 'no'}`);
 
   if (callsATool && !userId) return res.status(401).json({ message: 'Unauthorized' });
 
