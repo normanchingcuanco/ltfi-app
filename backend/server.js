@@ -16,11 +16,13 @@ app.use(rateLimit({
   max: 500,
   skip: (req) => req.path === '/health'
 }));
-app.use(morgan('dev'));
+// The MCP URL contains a secret, so keep it out of the logs
+app.use(morgan('dev', { skip: (req) => req.originalUrl.startsWith('/mcp') }));
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
 app.get('/health', (req, res) => res.json({ status: 'ok' }));
+app.use('/mcp', require('./routes/mcp'));
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/food', require('./routes/food'));
 app.use('/api/meals', require('./routes/meals'));
