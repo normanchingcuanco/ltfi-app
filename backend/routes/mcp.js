@@ -11,14 +11,16 @@ const router = express.Router();
 const UNITS = ['g', 'kg', 'ml', 'L', 'cup', 'tbsp', 'tsp', 'oz', 'pc', 'pack', 'serving'];
 
 // The only place that decides who is calling.
-// Step 1: one secret in the URL maps to one user (MCP_USER_ID).
+// Now: one secret in the Authorization header maps to one user (MCP_USER_ID).
 // Later: replace this with a per-user token lookup. The tools below do not change.
-const resolveUserId = (secret) => {
+const resolveUserId = (authHeader) => {
   const expected = process.env.MCP_SECRET;
   const userId = process.env.MCP_USER_ID;
-  if (!expected || !userId || !secret) return null;
+  if (!expected || !userId || !authHeader) return null;
   if (!mongoose.Types.ObjectId.isValid(userId)) return null;
-  const a = Buffer.from(String(secret));
+  const match = /^Bearer\s+(.+)$/i.exec(String(authHeader));
+  if (!match) return null;
+  const a = Buffer.from(match[1].trim());
   const b = Buffer.from(expected);
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
   return userId;
@@ -98,9 +100,9 @@ const getServer = (userId) => {
   return server;
 };
 
-router.post('/:secret', async (req, res) => {
-  const userId = resolveUserId(req.params.secret);
-  if (!userId) return res.status(404).json({ message: 'Not found' });
+router.post('/', async (req, res) => {
+  const userId = resolveUserId(req.headers.authorization);
+  if (!userId) return res.status(401).json({ message: 'Unauthorized' });
 
   try {
     // Stateless: a fresh server and transport per request
@@ -129,7 +131,7 @@ const methodNotAllowed = (req, res) => res.status(405).json({
   error: { code: -32000, message: 'Method not allowed.' },
   id: null
 });
-router.get('/:secret', methodNotAllowed);
-router.delete('/:secret', methodNotAllowed);
+router.get('/', methodNotAllowed);
+router.delete('/', methodNotAllowed);
 
 module.exports = router;
