@@ -6,6 +6,8 @@ const { StreamableHTTPServerTransport } = require('@modelcontextprotocol/sdk/ser
 const { z } = require('zod');
 const Food = require('../models/Food');
 const Recipe = require('../models/Recipe');
+const Weight = require('../models/Weight');
+const { syncProfileToLatest } = require('../controllers/weightController');
 
 const router = express.Router();
 
@@ -30,6 +32,7 @@ const resolveUserId = (authHeader) => {
 
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const round1 = (n) => Math.round(n * 10) / 10;
+const round2 = (n) => Math.round(n * 100) / 100;
 
 const getServer = (userId) => {
   const server = new McpServer({ name: 'ltfi', version: '1.0.0' });
@@ -181,6 +184,71 @@ const getServer = (userId) => {
       } catch (err) {
         console.error('MCP add_recipe error:', err.message);
         return { content: [{ type: 'text', text: 'Could not save the recipe.' }], isError: true };
+      }
+    }
+  );
+
+  server.registerTool(
+    'log_weight',
+    {
+      title: 'Log weight in LTFI',
+      description:
+        'Log a weigh-in in LTFI. The app stores weight in kilograms. If the user gives pounds, set unit to lb and it is converted. ' +
+        'Logging also updates the user\'s current weight and recalculates their calorie and macro goals, ' +
+        'so always show the user the weight and date and get their approval before calling this. ' +
+        'Date is optional and defaults to now. Photos are not supported here, the user adds those in the app.',
+      inputSchema: {
+        weight: z.number().positive().describe('Body weight'),
+        unit: z.enum(['kg', 'lb']).default('kg'),
+        date: z.string().optional().describe('Optional date as YYYY-MM-DD. Defaults to now.'),
+        notes: z.string().optional().describe('Optional note')
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false }
+    },
+    async (args) => {
+      if (!userId) {
+        return { content: [{ type: 'text', text: 'Unauthorized.' }], isError: true };
+      }
+      try {
+        const kg = round2(args.unit === 'lb' ? args.weight / 2.20462 : args.weight);
+        if (kg < 20 || kg > 400) {
+          return {
+            content: [{ type: 'text', text: `Not saved. ${kg} kg looks like a typo. Check the number and unit.` }],
+            isError: true
+          };
+        }
+
+        let loggedAt = new Date();
+        if (args.date) {
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(args.date)) {
+            return { content: [{ type: 'text', text: 'Not saved. Date must be YYYY-MM-DD.' }], isError: true };
+          }
+          loggedAt = new Date(`${args.date}T12:00:00+08:00`);
+          if (Number.isNaN(loggedAt.getTime())) {
+            return { content: [{ type: 'text', text: 'Not saved. That date is not valid.' }], isError: true };
+          }
+        }
+
+        const entry = await Weight.create({
+          user: userId,
+          weight: kg,
+          notes: args.notes,
+          loggedAt
+        });
+
+        const profile = await syncProfileToLatest(userId);
+        const day = entry.loggedAt.toISOString().slice(0, 10);
+
+        let text = `Logged ${kg} kg for ${day}.`;
+        if (profile) {
+          text +=
+            ` Profile current weight is now ${profile.currentWeight} kg, maintenance ${profile.dailyCalorieGoal} kcal, ` +
+            `macro goals ${profile.macroGoals.protein} g protein, ${profile.macroGoals.carbs} g carbohydrates, ${profile.macroGoals.fat} g fat.`;
+        }
+        return { content: [{ type: 'text', text }] };
+      } catch (err) {
+        console.error('MCP log_weight error:', err.message);
+        return { content: [{ type: 'text', text: 'Could not log the weight.' }], isError: true };
       }
     }
   );
