@@ -54,6 +54,9 @@ const getServer = (userId) => {
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
     },
     async (args) => {
+      if (!userId) {
+        return { content: [{ type: 'text', text: 'Unauthorized.' }], isError: true };
+      }
       try {
         const name = args.name.trim();
         const existing = await Food.findOne({
@@ -102,7 +105,11 @@ const getServer = (userId) => {
 
 router.post('/', async (req, res) => {
   const userId = resolveUserId(req.headers.authorization);
-  if (!userId) return res.status(401).json({ message: 'Unauthorized' });
+
+  // The handshake and tool listing are open. Running any tool needs the secret.
+  const messages = Array.isArray(req.body) ? req.body : [req.body];
+  const callsATool = messages.some((m) => m && m.method === 'tools/call');
+  if (callsATool && !userId) return res.status(401).json({ message: 'Unauthorized' });
 
   try {
     // Stateless: a fresh server and transport per request
