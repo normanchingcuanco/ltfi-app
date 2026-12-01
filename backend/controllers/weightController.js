@@ -90,4 +90,4 @@ const deleteWeightEntry = async (req, res) => {
   }
 };
 
-module.exports = { logWeight, getWeightHistory, deleteWeightEntry };
+module.exports = { logWeight, getWeightHistory, deleteWeightEntry, syncProfileToLatest };
